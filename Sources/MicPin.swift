@@ -70,6 +70,18 @@ struct AudioDevice {
 }
 
 enum Audio {
+    /// Remzo's own microphone exists only while Remzo is using it, and Remzo puts
+    /// the previous input back afterwards, so it is on loan rather than a switch
+    /// to undo.
+    static let remzoMicrophoneUID = "com.chitranu.remzo.microphone"
+
+    /// The device borrowing the input right now, if any.
+    static var borrower: AudioDevice? {
+        let current = defaultInputID
+
+        return inputDevices().first { $0.id == current && $0.uid == remzoMicrophoneUID }
+    }
+
     static var defaultInputID: AudioDeviceID {
         var addr = address(kAudioHardwarePropertyDefaultInputDevice)
         var id = AudioDeviceID(kAudioObjectUnknown)
@@ -552,7 +564,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return devices.first { $0.name == name }
     }
 
-    private func enforce() {
+    /// `chosen` is a mic just picked in the menu, which wins over a borrowed input.
+    private func enforce(chosen: Bool = false) {
         defer { refreshIcon() }
 
         guard !Prefs.isPaused else {
@@ -566,6 +579,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let current = Audio.defaultInputID
 
         guard current != target.id else {
+            return
+        }
+
+        guard chosen || Audio.borrower == nil else {
             return
         }
 
@@ -686,6 +703,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return "\(Prefs.pinnedName ?? "Your microphone") is unplugged"
         }
 
+        if let borrower = Audio.borrower, borrower.uid != target.uid {
+            return "\(borrower.name) is in use"
+        }
+
         return "Holding \(target.name)"
     }
 
@@ -745,7 +766,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Prefs.pinnedUID = uid
         Prefs.pinnedName = Audio.inputDevices().first { $0.uid == uid }?.name
         Prefs.isPaused = false
-        enforce()
+        enforce(chosen: true)
     }
 
     @objc private func togglePause() {
